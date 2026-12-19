@@ -8,11 +8,11 @@ Run Windows and Linux in a window on your Linux PC. Pick an install disc, click 
 
 ## Install
 
-1. Download [tuxvm_0.3.1_amd64.deb](docs/downloads/tuxvm_0.3.1_amd64.deb).
+1. Download [tuxvm_0.4.0_amd64.deb](docs/downloads/tuxvm_0.4.0_amd64.deb).
 2. Double-click it and choose Install, or run this in the folder that holds it:
 
    ```sh
-   sudo apt install ./tuxvm_0.3.1_amd64.deb
+   sudo apt install ./tuxvm_0.4.0_amd64.deb
    ```
 
 It needs a 64-bit Intel or AMD PC with Ubuntu or Kubuntu 24.04 or newer, or Linux Mint 22 or newer. Virtualization must be turned on in the BIOS/UEFI settings.
@@ -29,7 +29,8 @@ It needs a 64-bit Intel or AMD PC with Ubuntu or Kubuntu 24.04 or newer, or Linu
 - Logging out of your PC turns running machines off, so shut them down first.
 - The folder `Tux VM Shared` in your home folder appears in new machines as **QEMU filesharing**.
 - Don't run VirtualBox machines at the same time as Tux VM machines.
-- Machines don't use your graphics card, so it isn't suited to 3D games.
+- For a smoother Linux machine, tick **Use this PC's graphics card (experimental)** in its Settings. It is meant for AMD and Intel graphics, and isn't available with NVIDIA's own driver.
+- Windows machines can't use your graphics card yet, so it isn't suited to 3D games.
 - Machines are kept in `~/.local/share/tuxvm`. Uninstalling Tux VM leaves them there.
 - Windows needs its own license from Microsoft.
 
