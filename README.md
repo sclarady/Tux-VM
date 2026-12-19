@@ -29,7 +29,7 @@ It needs a 64-bit Intel or AMD PC with Ubuntu or Kubuntu 24.04 or newer, or Linu
 - Logging out of your PC turns running machines off, so shut them down first.
 - The folder `Tux VM Shared` in your home folder appears in new machines as **QEMU filesharing**.
 - Don't run VirtualBox machines at the same time as Tux VM machines.
-- For a smoother Linux machine, tick **Use this PC's graphics card (experimental)** in its Settings. It is meant for AMD and Intel graphics, and isn't available with NVIDIA's own driver.
+- For a smoother Linux machine, tick **Use this PC's graphics card (experimental)** in its Settings. It is meant for AMD and Intel graphics, and has been tested with an AMD Radeon RX 580. It isn't available with NVIDIA's own driver.
 - Windows machines can't use your graphics card yet, so it isn't suited to 3D games.
 - Machines are kept in `~/.local/share/tuxvm`. Uninstalling Tux VM leaves them there.
 - Windows needs its own license from Microsoft.
