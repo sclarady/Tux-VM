@@ -299,6 +299,15 @@ class SettingsDialog(QDialog):
         form.addRow("Largest disk size", self.disk)
         form.addRow("", hint("A disk can grow but not shrink. Afterwards, extend the "
                              "partition inside the machine to use the new space."))
+        self.graphics = None
+        if core.linux_guest(vm.cfg):
+            self.graphics = QCheckBox("Use this PC's graphics card (experimental)")
+            card, why = core.graphics_card()
+            self.graphics.setChecked(vm.cfg["graphics_card"])
+            self.graphics.setEnabled(bool(card) or vm.cfg["graphics_card"])
+            form.addRow("Graphics", self.graphics)
+            form.addRow("", hint("Can make the desktop and video smoother. If the machine's "
+                                 "window stays black, turn this off again." if card else why))
         self.network = QCheckBox("Connect to the internet")
         self.network.setChecked(vm.cfg["network"])
         form.addRow("Network", self.network)
@@ -347,6 +356,8 @@ class SettingsDialog(QDialog):
                                network=self.network.isChecked(),
                                boot_disc=self.boot_disc.isChecked())
             self.vm.cfg["shared_folder"] = self.shared.text().strip()
+            if self.graphics is not None:
+                self.vm.cfg["graphics_card"] = self.graphics.isChecked()
             self.vm.save()
         except (core.VMError, OSError) as e:
             QMessageBox.warning(self, "Tux VM", str(e))
@@ -663,7 +674,9 @@ class MainWindow(QMainWindow):
             if current and visible and states.get(current.id, "off") != "off":
                 try:
                     if current.window_open():
-                        picture = (current.id, None)
+                        picture = (current.id, "Open in its own window")
+                    elif current.cfg["graphics_on"]:    # can't be pictured from outside
+                        picture = (current.id, "Running. Click Open window to see it.")
                     elif due:
                         self.last_preview = time.monotonic()
                         picture = (current.id, QImage(str(current.screenshot())))
@@ -681,8 +694,8 @@ class MainWindow(QMainWindow):
             self.show_details()
             vm = self.current()
             if picture and vm and picture[0] == vm.id and self.states.get(vm.id) != "off":
-                if picture[1] is None:
-                    self.screen.show_text("Open in its own window")
+                if isinstance(picture[1], str):
+                    self.screen.show_text(picture[1])
                 elif not picture[1].isNull():
                     self.screen.show_picture(QPixmap.fromImage(picture[1]))
         background(work, done, lambda e: setattr(self, "polling", False))
@@ -733,6 +746,7 @@ class MainWindow(QMainWindow):
             + (f"\nDisc: {Path(vm.cfg['cdrom']).name}" if vm.cfg["cdrom"] else "")
             + (f"\nShared folder: {Path(vm.cfg['shared_folder']).name}  (look for “QEMU "
                "filesharing” in the machine)" if vm.cfg["shared_folder"] else "")
+            + ("\nGraphics card: in use" if on and vm.cfg["graphics_on"] else "")
             + ("\nGuest tools: connected" if on and self.tools.get(vm.id) else ""))
         self.tip.setVisible(on and self.needs_tools(vm))
         if busy:
@@ -813,6 +827,10 @@ class MainWindow(QMainWindow):
             self.open_viewer(vm)
             if vm.wants_key_press():
                 self.press_keys(vm, 20)
+            if vm.graphics_problem:
+                QMessageBox.information(self, "Graphics card not used", (
+                    f"{vm.name} started, but without the graphics card.\n\n"
+                    f"{vm.graphics_problem}"))
         self.run_busy(vm, "Starting…", vm.start, started)
 
     def press_keys(self, vm, left):

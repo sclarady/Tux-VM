@@ -59,6 +59,29 @@ class CoreTest(unittest.TestCase):
         self.assertFalse(core.Machine(vm.dir).cfg["tools_seen"])
         self.assertFalse(vm.tools_connected())
 
+    def test_graphics_card_choice(self):
+        root = Path(self.tmp.name)
+        drm, dev = root / "drm", root / "dri"
+        dev.mkdir()
+
+        def card(number, driver):
+            (root / "drivers" / driver).mkdir(parents=True, exist_ok=True)
+            (drm / f"renderD{number}" / "device").mkdir(parents=True)
+            (drm / f"renderD{number}/device/driver").symlink_to(root / "drivers" / driver)
+            (dev / f"renderD{number}").write_text("")
+        self.assertIn("No suitable", core.graphics_card(drm, dev)[1])
+        card(128, "nvidia")
+        self.assertIn("NVIDIA", core.graphics_card(drm, dev)[1])
+        card(129, "amdgpu")
+        self.assertEqual(core.graphics_card(drm, dev), (str(dev / "renderD129"), ""))
+
+    def test_graphics_card_only_when_asked(self):
+        plain = " ".join(self.make().command())
+        self.assertNotIn("gl=on", plain)
+        shared = " ".join(self.make("Two").command("/dev/dri/renderD128"))
+        self.assertIn("virtio-vga-gl", shared)
+        self.assertIn("gl=on,rendernode=/dev/dri/renderD128", shared)
+
     def test_failed_create_leaves_nothing(self):
         with self.assertRaises(core.VMError):
             self.make(disk_folder="/nonexistent/place")

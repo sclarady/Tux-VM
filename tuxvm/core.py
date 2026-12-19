@@ -4,7 +4,9 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
+import struct
 import subprocess
 import time
 import urllib.parse
@@ -77,6 +79,24 @@ def host_problem():
     if not os.access("/dev/kvm", os.R_OK | os.W_OK):
         return ("access", "Your user account isn't allowed to run virtual machines yet.")
     return None
+
+
+def graphics_card(drm=Path("/sys/class/drm"), dev=Path("/dev/dri")):
+    """(render device, "") for a card machines can share, or (None, why not)."""
+    nvidia = blocked = False
+    for node in sorted(drm.glob("renderD*")):
+        driver = (node / "device" / "driver").resolve().name
+        if driver == "nvidia":                          # its driver can't share this way
+            nvidia = True
+        elif not os.access(dev / node.name, os.R_OK | os.W_OK):
+            blocked = True
+        else:
+            return str(dev / node.name), ""
+    if blocked:
+        return None, "Your account isn't allowed to use the graphics card."
+    if nvidia:
+        return None, "NVIDIA's own driver doesn't support this."
+    return None, "No suitable graphics card was found."
 
 
 def recommended(os_type):
@@ -182,10 +202,14 @@ def comma(text):
 
 # ---------------------------------------------------------------- machines
 
+def linux_guest(cfg):
+    return cfg["os"] == "linux"
+
+
 class Machine:
     DEFAULTS = {"name": "", "os": "linux", "memory_mb": 4096, "cpus": 2, "disk": "",
                 "cdrom": "", "boot_disc": False, "network": True, "shared_folder": "",
-                "tools_seen": False, "hide_tools_tip": False, "snapshots": []}
+                "graphics_card": False, "graphics_on": False, "tools_seen": False, "hide_tools_tip": False, "snapshots": []}
 
     def __init__(self, folder):
         self.dir = Path(folder)
@@ -195,6 +219,7 @@ class Machine:
         self.spice_sock = self.dir / "screen.sock"
         self.tpm_sock = self.dir / "tpm.sock"
         self.log = self.dir / "machine.log"
+        self.graphics_problem = ""
         self.proc = None
 
     id = property(lambda self: self.dir.name)
@@ -302,7 +327,8 @@ class Machine:
 
     # ---- starting
 
-    def command(self):
+    def command(self, card=None):
+        """The QEMU command line. card is a render device to share, if any."""
         c = self.cfg
         win11, windows, linux = c["os"] == "win11", self.windows, c["os"] == "linux"
         slow = slow_mode()
@@ -355,9 +381,11 @@ class Machine:
 
         video = {"linux": "virtio-vga", "other": "VGA,vgamem_mb=32"}.get(
             c["os"], "qxl-vga,vgamem_mb=64,ram_size_mb=128,vram_size_mb=128")
+        if card:
+            video = "virtio-vga-gl"
         cmd += ["-device", video,
                 "-spice", f"unix=on,addr={comma(self.spice_sock)},disable-ticketing=on,"
-                "agent-mouse=off",
+                "agent-mouse=off" + (f",gl=on,rendernode={card}" if card else ""),
                 "-device", "virtio-serial-pci",
                 "-chardev", "spicevmc,id=agent,name=vdagent",
                 "-device", "virtserialport,chardev=agent,name=com.redhat.spice.0",
@@ -406,37 +434,50 @@ class Machine:
             self._fresh_firmware()
 
         tpm = self._start_tpm() if self.cfg["os"] == "win11" else None
-        try:
-            with open(self.log, "w") as log:
-                self.proc = subprocess.Popen(self.command(), stdin=subprocess.DEVNULL,
-                                             stdout=log, stderr=log, start_new_session=True)
-        except FileNotFoundError as e:
+        # If sharing the graphics card fails, start without it rather than not at all.
+        self.graphics_problem, card = "", None
+        if self.cfg["graphics_card"] and linux_guest(self.cfg):
+            card, self.graphics_problem = graphics_card()
+        error = self._launch(card)
+        if error and card:
+            shutil.copyfile(self.log, self.dir / "graphics.log")
+            self.graphics_problem = "It couldn't be shared with this machine."
+            card, error = None, self._launch(None)
+        if error:
             if tpm:
                 tpm.kill()
-            raise VMError("QEMU is missing. Reinstall Tux VM to fix this.") from e
-        deadline = time.time() + 20
-        while time.time() < deadline:
-            if self.proc.poll() is not None:
-                break
-            try:
-                qmp(self.qmp_sock, ("query-status", {}))
-                break
-            except (OSError, ValueError):
-                time.sleep(0.1)
-        else:
-            self.proc.kill()
-            self.proc.wait()
-        if self.proc.poll() is not None:
-            self.proc = None
-            if tpm:
-                tpm.kill()
-            raise VMError(explain(self.log.read_text(errors="replace")))
+            raise VMError(error)
+        self.cfg["graphics_on"] = bool(card)
+        self.save()
         if self.cfg["boot_disc"]:                       # applies to one start only
             self.cfg["boot_disc"] = False
             self.save()
             self._disc_once = True
         else:
             self._disc_once = False
+
+    def _launch(self, card):
+        """Start QEMU. Returns '' once it is running, or what went wrong."""
+        for s in (self.qmp_sock, self.spice_sock):
+            s.unlink(missing_ok=True)
+        try:
+            with open(self.log, "w") as log:
+                self.proc = subprocess.Popen(self.command(card), stdin=subprocess.DEVNULL,
+                                             stdout=log, stderr=log, start_new_session=True)
+        except FileNotFoundError:
+            return "QEMU is missing. Reinstall Tux VM to fix this."
+        deadline = time.time() + 20
+        while time.time() < deadline and self.proc.poll() is None:
+            try:
+                qmp(self.qmp_sock, ("query-status", {}))
+                return ""
+            except (OSError, ValueError):
+                time.sleep(0.1)
+        if self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait()
+        self.proc = None
+        return explain(self.log.read_text(errors="replace"))
 
     def _start_tpm(self):
         state = self.dir / "tpm"
@@ -478,15 +519,40 @@ class Machine:
     def shut_down(self):
         qmp(self.qmp_sock, ("system_powerdown", {}))
 
+    def _process_id(self):
+        """The process behind this machine, even if an earlier Tux VM started it."""
+        try:
+            with socket.socket(socket.AF_UNIX) as s:
+                s.settimeout(1)
+                s.connect(str(self.qmp_sock))
+                creds = s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+            return struct.unpack("3i", creds)[0]
+        except OSError:
+            return None
+
     def force_off(self):
+        pid = self._process_id()
         try:
             qmp(self.qmp_sock, ("quit", {}))
-        except OSError:
+        except (OSError, ValueError, VMError):
             pass
-        for _ in range(50):
+        if self._wait_off(6):
+            return
+        if pid:                                         # QEMU can freeze while closing
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        if not self._wait_off(5):
+            raise VMError("The machine didn't turn off. Restart the computer to clear it.")
+
+    def _wait_off(self, seconds):
+        deadline = time.time() + seconds
+        while time.time() < deadline:
             if not self.running():
-                return
+                return True
             time.sleep(0.1)
+        return not self.running()
 
     def restart(self):
         qmp(self.qmp_sock, ("system_reset", {}))
