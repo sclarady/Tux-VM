@@ -8,11 +8,11 @@ Run Windows and Linux in a window on your Linux PC. Pick an install disc, click 
 
 ## Install
 
-1. Download [tuxvm_0.4.0_amd64.deb](docs/downloads/tuxvm_0.4.0_amd64.deb).
+1. Download [tuxvm_0.5.0_amd64.deb](docs/downloads/tuxvm_0.5.0_amd64.deb).
 2. Double-click it and choose Install, or run this in the folder that holds it:
 
    ```sh
-   sudo apt install ./tuxvm_0.4.0_amd64.deb
+   sudo apt install ./tuxvm_0.5.0_amd64.deb
    ```
 
 It needs a 64-bit Intel or AMD PC with Ubuntu or Kubuntu 24.04 or newer, or Linux Mint 22 or newer. Virtualization must be turned on in the BIOS/UEFI settings.
@@ -32,11 +32,16 @@ It needs a 64-bit Intel or AMD PC with Ubuntu or Kubuntu 24.04 or newer, or Linu
 - For a smoother Linux machine, tick **Use this PC's graphics card (experimental)** in its Settings. It is meant for AMD and Intel graphics, and has been tested with an AMD Radeon RX 580. It isn't available with NVIDIA's own driver.
 - Windows machines can't use your graphics card yet, so it isn't suited to 3D games.
 - Machines are kept in `~/.local/share/tuxvm`. Uninstalling Tux VM leaves them there.
+- Tux VM checks its web page about once a day for a new version. The check is like opening the page in a browser and adds nothing about you or your machines. Turn it off with **Help → Tell me about new versions**.
 - Windows needs its own license from Microsoft.
 
 ## Build from source
 
 Run `packaging/build-deb.sh` to make the .deb in `dist/` (needs `xorriso`). Run the tests with `python3 -m unittest discover tests` (needs `qemu-utils` and `ovmf`).
+
+### Releasing a new version
+
+Change the number in `tuxvm/__init__.py`, `docs/version.json`, `docs/index.html` and this file, and put the new .deb in `docs/downloads/`. Everyone is told once `docs/version.json` is live. The tests check that the numbers match.
 
 ## Contact
 

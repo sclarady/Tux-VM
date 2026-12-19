@@ -26,7 +26,7 @@ Section: otherosfs
 Priority: optional
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
 Depends: python3 (>= 3.11), python3-pyqt6, qemu-system-x86 (>= 1:8.0), qemu-system-modules-spice, qemu-utils, ovmf, swtpm, virt-viewer
-Recommends: pkexec, qemu-system-modules-opengl, spice-client-glib-usb-acl-helper
+Recommends: pkexec, ca-certificates, qemu-system-modules-opengl, spice-client-glib-usb-acl-helper
 Description: simple virtual machines for Windows and Linux
  Create and run Windows and Linux virtual machines in a few clicks, using the
  virtualization built into Linux (KVM) and QEMU. Sets up UEFI, Secure Boot and

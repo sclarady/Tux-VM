@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
     QMainWindow, QMenu, QMessageBox, QPushButton, QSizePolicy, QSlider, QSpinBox, QSplitter,
     QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
-from . import __version__, core
+from . import __version__, core, updates
 
 GUEST_TOOLS = ("https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/"
                "stable-virtio/virtio-win.iso")
@@ -518,7 +518,13 @@ class MainWindow(QMainWindow):
         split.setSizes([250, 650])
         split.setStretchFactor(1, 1)
         split.setChildrenCollapsible(False)
-        self.setCentralWidget(split)
+        body = QWidget()
+        box = QVBoxLayout(body)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(0)
+        box.addWidget(self._update_bar())
+        box.addWidget(split, 1)
+        self.setCentralWidget(body)
 
         menu = self.menuBar().addMenu("&Machine")
         menu.addAction("New…", "Ctrl+N", self.new_machine)
@@ -526,6 +532,13 @@ class MainWindow(QMainWindow):
         menu.addAction("Quit", "Ctrl+Q", self.close)
         menu = self.menuBar().addMenu("&Help")
         menu.addAction("Getting started", self.show_help)
+        menu.addSeparator()
+        menu.addAction("Check for a new version", lambda: self.look_for_update(True))
+        self.act_updates = menu.addAction("Tell me about new versions")
+        self.act_updates.setCheckable(True)
+        self.act_updates.setChecked(updates.load()["check"])
+        self.act_updates.toggled.connect(self.set_update_checks)
+        menu.addSeparator()
         menu.addAction("About Tux VM", self.show_about)
 
         self.reload()
@@ -534,6 +547,67 @@ class MainWindow(QMainWindow):
         self.timer.start(2000)
         self.poll()
         QTimer.singleShot(200, self.check_host)
+        self.update_timer = QTimer(self)                # notices when a day has passed
+        self.update_timer.timeout.connect(self.look_for_update)
+        self.update_timer.start(60 * 60 * 1000)
+        QTimer.singleShot(5000, self.look_for_update)
+
+    # ---- new versions
+
+    def _update_bar(self):
+        self.update_bar = QFrame()
+        self.update_bar.setFrameShape(QFrame.Shape.StyledPanel)
+        row = QHBoxLayout(self.update_bar)
+        self.update_text = QLabel()
+        self.update_text.setTextFormat(Qt.TextFormat.PlainText)
+        self.update_text.setWordWrap(True)
+        get = QPushButton("Get it")
+        get.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(updates.PAGE)))
+        skip = QPushButton("Skip this version")
+        skip.setFlat(True)
+        skip.clicked.connect(self.skip_update)
+        row.addWidget(self.update_text, 1)
+        row.addWidget(get)
+        row.addWidget(skip)
+        self.update_bar.hide()
+        self.update_version = ""
+        return self.update_bar
+
+    def look_for_update(self, asked=False):
+        """Check once a day, or right now when the user asks."""
+        if not asked and not updates.due(updates.load()):
+            return
+
+        def found(new):
+            choices = updates.load()
+            choices["last"] = int(time.time())
+            updates.save(choices)
+            if new and (asked or new[0] != choices["skip"]):
+                self.update_version = new[0]
+                self.update_text.setText(f"Tux VM {new[0]} is ready. {new[1]}".strip())
+                self.update_bar.show()
+            elif asked:
+                QMessageBox.information(self, "Tux VM",
+                                        f"You have the newest version, {__version__}.")
+
+        def failed(_):                                  # stay quiet unless the user asked
+            if asked:
+                QMessageBox.information(self, "Tux VM", "Couldn't check for a new version. "
+                                        "Check your internet connection and try again.")
+        background(updates.look, found, failed)
+
+    def skip_update(self):
+        choices = updates.load()
+        choices["skip"] = self.update_version
+        updates.save(choices)
+        self.update_bar.hide()
+
+    def set_update_checks(self, on):
+        choices = updates.load()
+        choices["check"] = on
+        updates.save(choices)
+        if not on:
+            self.update_bar.hide()
 
     # ---- layout
 
