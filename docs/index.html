@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tux VM: simple virtual machines for Linux</title>
+<meta name="description" content="Run Windows 11 and Linux in a window on your Linux PC. Free, with no terminal needed.">
+<meta property="og:title" content="Tux VM: simple virtual machines for Linux">
+<meta property="og:description" content="Run Windows 11 and Linux in a window on your Linux PC. Free, with no terminal needed.">
+<link rel="icon" href="assets/icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar wrap">
+  <a class="brand" href="#main"><img src="assets/icon.png" alt="" width="36" height="36">Tux VM</a>
+  <nav aria-label="Main"><a href="#install">Install</a><a href="#help">Help</a><a href="https://github.com/sclarady/Tux-VM">GitHub</a></nav>
+</header>
+<main id="main">
+<div class="wrap hero">
+  <div>
+    <h1>Windows and Linux, in a window.</h1>
+    <p class="lead">Tux VM runs other operating systems on your Linux PC. Pick an install disc, click Start, and it sets up the rest.</p>
+    <a class="button" href="downloads/tuxvm_0.3.1_amd64.deb">Download Tux VM 0.3.1</a>
+    <p class="fine">Free preview for Ubuntu and Kubuntu 24.04 or newer, and Linux Mint 22 or newer. Needs a 64-bit Intel or AMD PC.</p>
+  </div>
+  <figure>
+    <img id="shot" class="frame" src="assets/windows.png" width="1280" height="854" alt="Windows 11 running in a Tux VM window">
+    <div class="pick" role="group" aria-label="Screenshot">
+      <button type="button" data-s="windows" aria-pressed="true">Windows 11</button><button type="button" data-s="mint" aria-pressed="false">Linux Mint</button><button type="button" data-s="main" aria-pressed="false">Tux VM</button>
+    </div>
+  </figure>
+</div>
+<section class="alt"><div class="wrap two">
+  <div><h2>No settings to puzzle over</h2>
+  <p class="gap">Choose the ISO file you downloaded. Tux VM works out which system it is and suggests memory, processor cores and disk size to suit your PC.</p>
+  <ul class="list"><li>Sets up the Secure Boot and TPM that Windows 11 asks for</li><li>Shares a folder between your PC and the machine</li><li>Copies and pastes text both ways, once you add the guest tools</li><li>Saves snapshots, so you can go back if something breaks</li><li>Connects USB devices to the machine</li></ul></div>
+  <img class="frame" src="assets/new.png" width="1280" height="876" alt="The New virtual machine window, filled in for Linux Mint">
+</div></section>
+<section><div class="wrap"><h2>Built on what Linux already has</h2>
+<p class="gap measure">Tux VM is a simple front end for KVM, the virtualization built into Linux, and QEMU. Both are free software kept up by large communities. Tux VM is free software too, so anyone can read it, change it or keep it going.</p></div></section>
+<section id="install" class="alt"><div class="wrap"><h2>Install Tux VM</h2><ol class="steps">
+<li><h3>Download and open the package</h3><p><a href="downloads/tuxvm_0.3.1_amd64.deb">Download the .deb file</a>, double-click it and choose Install. If you prefer the terminal, run this in the folder that holds it:</p><div class="cmd"><code>sudo apt install ./tuxvm_0.3.1_amd64.deb</code><button type="button">Copy</button></div></li>
+<li><h3>Get an install disc</h3><p>Open Tux VM from your application menu and click <strong>New machine</strong>. <strong>Download one</strong> opens the official Windows and Linux download pages.</p></li>
+<li><h3>Start it and install</h3><p>Click <strong>Start</strong> and install the system as you would on a real PC. Then choose <strong>More → Install guest tools</strong> to add copy and paste.</p></li>
+</ol></div></section>
+<section id="help"><div class="wrap"><h2>Help</h2><div class="help"><details><summary>It says virtualization is turned off</summary><p>Restart your PC and open its BIOS or UEFI settings. Turn on the option called <strong>Intel VT-x</strong>, <strong>AMD-V</strong> or <strong>SVM Mode</strong>, then save and start Linux again.</p></details><details><summary>How do I get copy and paste working?</summary><p>Start the machine, then choose <strong>More → Install guest tools</strong> and follow the steps. In Linux machines, it works in the regular (X11) session but may not work in a Wayland session.</p></details><details><summary>Where is my shared folder?</summary><p>Look for <strong>QEMU filesharing</strong> in the machine’s file manager. On your PC, it is the folder <strong>Tux VM Shared</strong> in your home folder, unless you chose another in Settings. Copy files out before you edit them, as you would with a phone.</p></details><details><summary>Can I play games in it?</summary><p>It is not a good fit. Machines do not use your graphics card, so 3D games and heavy graphics will be slow.</p></details><details><summary>Can I use it alongside VirtualBox?</summary><p>You can have both installed, but do not run machines in both at the same time.</p></details><details><summary>Do I need a Windows license?</summary><p>Yes, Windows needs its own license from Microsoft. Tux VM does not include Windows.</p></details><details><summary>How do I remove it?</summary><div class="cmd"><code>sudo apt remove tuxvm</code><button type="button">Copy</button></div><p>Your machines stay in <code>~/.local/share/tuxvm</code>. Delete them in Tux VM first if you want the space back.</p></details></div><p class="report">Found a problem? <a href="https://github.com/sclarady/Tux-VM/issues">Report it on GitHub</a> or email <a href="mailto:tuxsync@outlook.com">tuxsync@outlook.com</a>.</p></div></section>
+</main>
+<footer><div class="wrap"><p>© 2026 Shawn M. Clarady. Free software under the GPL-3.0 license, with no warranty.</p><p><a href="https://github.com/sclarady/Tux-VM">Source code</a></p></div></footer>
+<script src="page.js"></script>
+</body>
+</html>

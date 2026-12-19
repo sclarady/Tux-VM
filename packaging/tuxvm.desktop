@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tux VM
+GenericName=Virtual Machines
+Comment=Run Windows and Linux in a window
+Exec=tuxvm
+Icon=tuxvm
+Terminal=false
+Categories=System;Emulator;
+Keywords=virtual;machine;windows;vm;qemu;kvm;
+StartupWMClass=tuxvm

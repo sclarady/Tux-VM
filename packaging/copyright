@@ -1,0 +1,8 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Tux VM
+
+Files: *
+Copyright: 2026 Shawn M. Clarady
+License: GPL-3+
+ On Debian and Ubuntu systems, the full text of the GNU General Public
+ License version 3 is in /usr/share/common-licenses/GPL-3.
