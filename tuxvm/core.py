@@ -99,6 +99,32 @@ def graphics_card(drm=Path("/sys/class/drm"), dev=Path("/dev/dri")):
     return None, "No suitable graphics card was found."
 
 
+# Video memory choices (MB) and the largest screen each is enough for.
+VIDEO_SIZES = {"windows": [(64, "1920 × 1080 (Full HD)"), (128, "2560 × 1440"),
+                           (256, "3840 × 2160 (4K)"), (512, "5120 × 2880 (5K)")],
+               "other": [(16, "1280 × 1024"), (32, "1920 × 1080 (Full HD)"),
+                         (64, "2560 × 1440"), (128, "3840 × 2160 (4K)")]}
+VIDEO_DEFAULT = {"windows": 128, "other": 32}
+
+
+def video_family(cfg):
+    """'windows', 'other', or None when the machine sizes its own video memory."""
+    if cfg["os"] == "linux":
+        return None
+    return "other" if cfg["os"] == "other" else "windows"
+
+
+def video_mb(cfg):
+    family = video_family(cfg)
+    sizes = [mb for mb, _ in VIDEO_SIZES[family]] if family else []
+    return cfg.get("video_mb") if cfg.get("video_mb") in sizes else VIDEO_DEFAULT.get(family, 0)
+
+
+def readable(text):
+    """Text that is safe and easy to read as a file or folder name."""
+    return re.sub(r"[^\w .()-]+", "_", text).strip(" ._") or "Snapshot"
+
+
 def recommended(os_type):
     """(memory MB, processor cores, disk GB) that suit this computer and system."""
     host = host_memory_mb()
@@ -209,7 +235,7 @@ def linux_guest(cfg):
 class Machine:
     DEFAULTS = {"name": "", "os": "linux", "memory_mb": 4096, "cpus": 2, "disk": "",
                 "cdrom": "", "boot_disc": False, "network": True, "shared_folder": "",
-                "graphics_card": False, "graphics_on": False, "tools_seen": False, "hide_tools_tip": False, "snapshots": []}
+                "video_mb": 0, "graphics_card": False, "graphics_on": False, "tools_seen": False, "hide_tools_tip": False, "snapshots": []}
 
     def __init__(self, folder):
         self.dir = Path(folder)
@@ -332,7 +358,8 @@ class Machine:
         c = self.cfg
         win11, windows, linux = c["os"] == "win11", self.windows, c["os"] == "linux"
         slow = slow_mode()
-        machine = "q35,vmport=off" + (",smm=on" if win11 else "")
+        # dump-guest-core=off keeps the machine's memory out of crash reports.
+        machine = "q35,vmport=off,dump-guest-core=off" + (",smm=on" if win11 else "")
         cpu = "max" if slow else "host"
         if windows and not slow:
             cpu += (",hv-relaxed,hv-vapic,hv-spinlocks=0x1fff,hv-vpindex,hv-runtime,"
@@ -379,8 +406,14 @@ class Machine:
             nic = "virtio-net-pci" if linux else "e1000e" if windows else "e1000"
             cmd += ["-netdev", "user,id=net0", "-device", f"{nic},netdev=net0"]
 
-        video = {"linux": "virtio-vga", "other": "VGA,vgamem_mb=32"}.get(
-            c["os"], "qxl-vga,vgamem_mb=64,ram_size_mb=128,vram_size_mb=128")
+        mb = video_mb(c)
+        if c["os"] == "linux":
+            video = "virtio-vga"
+        elif c["os"] == "other":
+            video = f"VGA,vgamem_mb={mb}"
+        else:
+            video = (f"qxl-vga,vgamem_mb={min(mb // 2, 64) if mb < 256 else mb // 4},"
+                     f"ram_size_mb={mb},vram_size_mb={mb}")
         if card:
             video = "virtio-vga-gl"
         cmd += ["-device", video,
@@ -590,10 +623,48 @@ class Machine:
         if self.running():
             raise VMError("Shut the machine down first.")
 
+    def _snapshot_folder_name(self, name, when):
+        base = f"{readable(name)} - {time.strftime('%Y-%m-%d %H.%M', time.localtime(when))}"
+        folder, n = base, 2
+        while (self.dir / "snapshots" / folder).exists():
+            folder, n = f"{base} ({n})", n + 1
+        return folder
+
+    def snapshot_folder(self, tag):
+        for s in self.cfg["snapshots"]:
+            if s["tag"] == tag:
+                return self.dir / "snapshots" / s.get("folder", tag)
+        return self.dir / "snapshots" / tag
+
+    def name_snapshot_folders(self):
+        """Give folders from older versions (named like tux-1a2b3c4d) readable names."""
+        changed = False
+        for s in self.cfg["snapshots"]:
+            if "folder" in s:
+                continue
+            old = self.dir / "snapshots" / s["tag"]
+            folder = self._snapshot_folder_name(s["name"], s["time"])
+            if old.exists():
+                try:
+                    old.rename(self.dir / "snapshots" / folder)
+                except OSError:
+                    continue
+            s["folder"] = folder
+            changed = True
+        if changed:
+            self.save()
+
+    def snapshots_size(self):
+        """Bytes the disk file takes, snapshots included."""
+        return self.disk_used()
+
     def take_snapshot(self, name):
         self._need_off()
         tag = "tux-" + uuid.uuid4().hex[:8]
-        keep = self.dir / "snapshots" / tag
+        name = name.strip() or "Snapshot"
+        when = int(time.time())
+        folder = self._snapshot_folder_name(name, when)
+        keep = self.dir / "snapshots" / folder
         keep.mkdir(parents=True)
         try:
             if (self.dir / "firmware.fd").exists():
@@ -604,13 +675,13 @@ class Machine:
         except (VMError, OSError) as e:
             shutil.rmtree(keep, ignore_errors=True)
             raise VMError(f"Couldn't take the snapshot: {e}") from e
-        self.cfg["snapshots"].append({"tag": tag, "name": name.strip() or "Snapshot",
-                                      "time": int(time.time())})
+        self.cfg["snapshots"].append({"tag": tag, "name": name, "time": when,
+                                      "folder": folder})
         self.save()
 
     def restore_snapshot(self, tag):
         self._need_off()
-        keep = self.dir / "snapshots" / tag
+        keep = self.snapshot_folder(tag)
         run_tool(["qemu-img", "snapshot", "-a", tag, str(self.disk)])
         if (keep / "firmware.fd").exists():
             shutil.copy2(keep / "firmware.fd", self.dir / "firmware.fd")
@@ -621,7 +692,7 @@ class Machine:
     def delete_snapshot(self, tag):
         self._need_off()
         run_tool(["qemu-img", "snapshot", "-d", tag, str(self.disk)])
-        shutil.rmtree(self.dir / "snapshots" / tag, ignore_errors=True)
+        shutil.rmtree(self.snapshot_folder(tag), ignore_errors=True)
         self.cfg["snapshots"] = [s for s in self.cfg["snapshots"] if s["tag"] != tag]
         self.save()
 

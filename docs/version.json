@@ -1,4 +1,4 @@
 {
-  "version": "0.5.0",
-  "summary": "Tux VM now tells you when a new version is ready."
+  "version": "0.6.0",
+  "summary": "Settings now have tabs, with video memory and 3D acceleration on a Display tab, and buttons to open where machines are stored."
 }

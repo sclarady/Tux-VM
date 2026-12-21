@@ -82,6 +82,40 @@ class CoreTest(unittest.TestCase):
         self.assertIn("virtio-vga-gl", shared)
         self.assertIn("gl=on,rendernode=/dev/dri/renderD128", shared)
 
+    def test_video_memory(self):
+        win = self.make("W", "win11")
+        self.assertIn("ram_size_mb=128,vram_size_mb=128", " ".join(win.command()))
+        win.cfg["video_mb"] = 512
+        self.assertIn("vgamem_mb=128,ram_size_mb=512", " ".join(win.command()))
+        win.cfg["video_mb"] = 999                       # not a choice: use the default
+        self.assertEqual(core.video_mb(win.cfg), 128)
+        old = self.make("O", "other")
+        old.cfg["video_mb"] = 64
+        self.assertIn("VGA,vgamem_mb=64", " ".join(old.command()))
+        self.assertIsNone(core.video_family(self.make().cfg))
+        self.assertIn("dump-guest-core=off", " ".join(win.command()))
+
+    def test_snapshot_folders_have_readable_names(self):
+        vm = self.make()
+        vm.take_snapshot("Before update / test")
+        folder = vm.cfg["snapshots"][0]["folder"]
+        self.assertTrue(folder.startswith("Before update _ test - "))
+        self.assertTrue((vm.dir / "snapshots" / folder / "firmware.fd").exists())
+        vm.take_snapshot("Before update / test")        # same minute: still separate
+        self.assertEqual(len(list((vm.dir / "snapshots").iterdir())), 2)
+        # A snapshot from an older version, in a folder named by its code
+        old = vm.cfg["snapshots"][1]
+        (vm.dir / "snapshots" / old["folder"]).rename(vm.dir / "snapshots" / old["tag"])
+        del old["folder"]
+        vm.save()
+        vm = core.Machine(vm.dir)
+        vm.name_snapshot_folders()
+        self.assertNotIn(old["tag"], [p.name for p in (vm.dir / "snapshots").iterdir()])
+        vm.restore_snapshot(old["tag"])
+        for s in list(vm.cfg["snapshots"]):
+            vm.delete_snapshot(s["tag"])
+        self.assertEqual(list((vm.dir / "snapshots").iterdir()), [])
+
     def test_failed_create_leaves_nothing(self):
         with self.assertRaises(core.VMError):
             self.make(disk_folder="/nonexistent/place")
