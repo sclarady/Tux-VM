@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMainWindow, QMenu, QMessageBox, QPushButton, QSizePolicy, QSlider, QSpinBox, QSplitter,
-    QStackedWidget, QToolButton, QVBoxLayout, QWidget)
+    QStackedWidget, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 from . import __version__, core, updates
 
@@ -83,6 +83,39 @@ def pick_iso(parent):
         parent, "Choose an install disc", str(start if start.exists() else Path.home()),
         "Disc images (*.iso *.ISO);;All files (*)")
     return path
+
+
+def open_folder(path):
+    QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+
+def show_file(path):
+    """Open the file's folder with the file selected (Dolphin, Nemo and others)."""
+    url = QUrl.fromLocalFile(str(path)).toString()
+    try:
+        r = subprocess.run(["gdbus", "call", "--session", "--dest",
+                            "org.freedesktop.FileManager1", "--object-path",
+                            "/org/freedesktop/FileManager1", "--method",
+                            "org.freedesktop.FileManager1.ShowItems", f"['{url}']", ""],
+                           capture_output=True, timeout=5)
+        if r.returncode == 0:
+            return
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    open_folder(Path(path).parent)
+
+
+def location_row(text, button, action):
+    label = QLabel(text)
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    label.setWordWrap(True)
+    label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    b = QPushButton(button)
+    b.clicked.connect(action)
+    row = QHBoxLayout()
+    row.addWidget(label, 1)
+    row.addWidget(b)
+    return row
 
 
 def hint(text):
@@ -281,33 +314,22 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.vm = vm
         self.setWindowTitle(f"Settings for {vm.name}")
-        self.setMinimumWidth(540)
+        self.setMinimumWidth(600)
         outer = QVBoxLayout(self)
-        form = QFormLayout()
-        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        tabs = QTabWidget()
+        outer.addWidget(tabs)
+
+        def tab(title):
+            page = QWidget()
+            form = QFormLayout(page)
+            form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+            tabs.addTab(page, title)
+            return form
+
+        # General
+        form = tab("General")
         self.name = QLineEdit(vm.name)
         form.addRow("Name", self.name)
-        self.hardware = HardwareForm(form, vm.cfg["memory_mb"], vm.cfg["cpus"])
-        try:
-            self.old_disk = vm.disk_size_gb()
-        except core.VMError:
-            self.old_disk = 0
-        self.disk = QSpinBox()
-        self.disk.setRange(self.old_disk, max(4000, self.old_disk))
-        self.disk.setSuffix(" GB")
-        self.disk.setEnabled(bool(self.old_disk))
-        form.addRow("Largest disk size", self.disk)
-        form.addRow("", hint("A disk can grow but not shrink. Afterwards, extend the "
-                             "partition inside the machine to use the new space."))
-        self.graphics = None
-        if core.linux_guest(vm.cfg):
-            self.graphics = QCheckBox("Use this PC's graphics card (experimental)")
-            card, why = core.graphics_card()
-            self.graphics.setChecked(vm.cfg["graphics_card"])
-            self.graphics.setEnabled(bool(card) or vm.cfg["graphics_card"])
-            form.addRow("Graphics", self.graphics)
-            form.addRow("", hint("Can make the desktop and video smoother. If the machine's "
-                                 "window stays black, turn this off again." if card else why))
         self.network = QCheckBox("Connect to the internet")
         self.network.setChecked(vm.cfg["network"])
         form.addRow("Network", self.network)
@@ -326,7 +348,72 @@ class SettingsDialog(QDialog):
         form.addRow("Shared folder", row)
         form.addRow("", hint("It shows up in the machine's file manager as “QEMU "
                              "filesharing”, like a plugged-in phone."))
-        outer.addLayout(form)
+
+        # System
+        form = tab("System")
+        self.hardware = HardwareForm(form, vm.cfg["memory_mb"], vm.cfg["cpus"])
+        try:
+            self.old_disk = vm.disk_size_gb()
+        except core.VMError:
+            self.old_disk = 0
+        self.disk = QSpinBox()
+        self.disk.setRange(self.old_disk, max(4000, self.old_disk))
+        self.disk.setSuffix(" GB")
+        self.disk.setEnabled(bool(self.old_disk))
+        form.addRow("Largest disk size", self.disk)
+        form.addRow("", hint("A disk can grow but not shrink. Afterwards, extend the "
+                             "partition inside the machine to use the new space."))
+
+        # Display
+        form = tab("Display")
+        self.video = None
+        family = core.video_family(vm.cfg)
+        if family:
+            self.video = QComboBox()
+            for mb, screen in core.VIDEO_SIZES[family]:
+                self.video.addItem(f"{mb} MB  ·  up to {screen}", mb)
+            self.video.setCurrentIndex(self.video.findData(core.video_mb(vm.cfg)))
+            form.addRow("Video memory", self.video)
+            form.addRow("", hint("Video memory decides the largest screen size the machine "
+                                 "can show. More doesn't make it faster. Pick one that "
+                                 "covers your monitor; the default suits most screens."))
+        else:
+            form.addRow("Video memory", QLabel("Set automatically"))
+            form.addRow("", hint("Linux machines take the video memory they need for your "
+                                 "screen, so there's nothing to set."))
+        self.graphics = QCheckBox("3D acceleration (uses this PC's graphics card)")
+        card, why = core.graphics_card()
+        if core.linux_guest(vm.cfg):
+            self.graphics.setChecked(vm.cfg["graphics_card"])
+            self.graphics.setEnabled(bool(card) or vm.cfg["graphics_card"])
+            note = ("Makes the desktop, windows and video much smoother. Experimental: if "
+                    "the machine's window stays black, use More → Force off and untick "
+                    "this." if card else why)
+        else:
+            self.graphics.setEnabled(False)
+            note = ("Not available for Windows machines yet. Windows draws its screen "
+                    "without the graphics card, so 3D games and heavy graphics are slow.")
+        form.addRow("Acceleration", self.graphics)
+        form.addRow("", hint(note))
+        form.addRow("Screens", QLabel("One"))
+        form.addRow("", hint("The window resizes the machine's screen to fit once the guest "
+                             "tools are installed. Full screen works on any monitor."))
+
+        # Storage
+        form = tab("Storage")
+        form.addRow("Machine folder", location_row(str(vm.dir), "Open",
+                                                   lambda: open_folder(vm.dir)))
+        form.addRow("", hint("Holds this machine's settings, security chip (TPM) and "
+                             "firmware. Folder names are short codes; use these buttons "
+                             "instead of looking for it by name."))
+        form.addRow("Disk file", location_row(str(vm.disk), "Show",
+                                              lambda: show_file(vm.disk)))
+        form.addRow("", hint(f"Everything inside the machine, plus its snapshots. Uses "
+                             f"{vm.disk_used() / core.GB:.1f} GB now."))
+        form.addRow("Snapshots", QLabel("Stored inside the disk file"))
+        form.addRow("", hint("Use the Snapshots button to take, restore or delete them. "
+                             "Deleting the disk file deletes its snapshots too, so they "
+                             "aren't a backup."))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save
                                    | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.save)
@@ -356,8 +443,10 @@ class SettingsDialog(QDialog):
                                network=self.network.isChecked(),
                                boot_disc=self.boot_disc.isChecked())
             self.vm.cfg["shared_folder"] = self.shared.text().strip()
-            if self.graphics is not None:
+            if core.linux_guest(self.vm.cfg):
                 self.vm.cfg["graphics_card"] = self.graphics.isChecked()
+            if self.video is not None:
+                self.vm.cfg["video_mb"] = self.video.currentData()
             self.vm.save()
         except (core.VMError, OSError) as e:
             QMessageBox.warning(self, "Tux VM", str(e))
@@ -374,8 +463,11 @@ class SnapshotsDialog(QDialog):
         self.setWindowTitle(f"Snapshots of {vm.name}")
         self.resize(500, 340)
         outer = QVBoxLayout(self)
+        vm.name_snapshot_folders()
         outer.addWidget(hint("A snapshot saves the machine as it is now, so you can go back "
                              "to it if something breaks."))
+        self.space = hint("")
+        outer.addWidget(self.space)
         self.list = QListWidget()
         self.list.itemSelectionChanged.connect(self.update_buttons)
         outer.addWidget(self.list, 1)
@@ -388,14 +480,21 @@ class SnapshotsDialog(QDialog):
         self.restore.clicked.connect(self.do_restore)
         self.remove.clicked.connect(self.do_remove)
         close.clicked.connect(self.accept)
+        where = QPushButton("Show disk file")
+        where.setToolTip("Snapshots are stored inside the machine's disk file")
+        where.clicked.connect(lambda: show_file(self.vm.disk))
         for b in (self.take, self.restore, self.remove):
             row.addWidget(b)
         row.addStretch()
+        row.addWidget(where)
         row.addWidget(close)
         outer.addLayout(row)
         self.fill()
 
     def fill(self):
+        self.space.setText(f"Snapshots are stored inside the machine's disk file, which "
+                           f"uses {self.vm.snapshots_size() / core.GB:.1f} GB with them. "
+                           "Delete ones you no longer need to get space back.")
         self.list.clear()
         for s in reversed(self.vm.cfg["snapshots"]):
             when = time.strftime("%b %-d, %Y at %-I:%M %p", time.localtime(s["time"]))
@@ -697,6 +796,8 @@ class MainWindow(QMainWindow):
         self.act_eject = menu.addAction("Remove the disc", lambda: self.change_disc(""))
         self.act_tools = menu.addAction("Install guest tools…", self.guest_tools)
         self.act_shared = menu.addAction("Open shared folder", self.open_shared)
+        menu.addAction("Open machine's folder", lambda: open_folder(self.current().dir))
+        menu.addAction("Show disk file", lambda: show_file(self.current().disk))
         menu.addSeparator()
         self.act_delete = menu.addAction("Delete machine…", self.delete_machine)
         self.more.setMenu(menu)
