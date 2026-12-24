@@ -8,8 +8,8 @@ import urllib.request
 
 from . import __version__, core
 
-PAGE = "https://sclarady.github.io/Tux-VM/"
-FEED = PAGE + "version.json"
+PAGE = "https://github.com/sclarady/tuxvm/releases/latest"
+FEED = "https://api.github.com/repos/sclarady/tuxvm/releases/latest"
 DAY = 24 * 60 * 60
 
 
@@ -42,20 +42,20 @@ def number(version):
 
 
 def read_feed(data):
-    """(version, summary) from the feed. Raises ValueError if it isn't one."""
+    """The version in GitHub's answer. Raises ValueError if there isn't one."""
     feed = json.loads(data)
-    version = feed.get("version") if isinstance(feed, dict) else None
+    version = feed.get("tag_name") if isinstance(feed, dict) else None
+    if isinstance(version, str) and version.startswith("v"):
+        version = version[1:]
     if not isinstance(version, str) or not re.fullmatch(r"[0-9]{1,4}(\.[0-9]{1,4}){2}", version):
         raise ValueError("no version number")
-    summary = feed.get("summary")
-    summary = " ".join(summary.split())[:200] if isinstance(summary, str) else ""
-    return version, summary
+    return version
 
 
 def look():
-    """(version, summary) of a newer Tux VM, or None if this is the newest."""
+    """The number of a newer Tux VM, or None if this is the newest."""
     request = urllib.request.Request(FEED, headers={"User-Agent": "TuxVM",
-                                                    "Cache-Control": "no-cache"})
+                                                    "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(request, timeout=15) as reply:
-        version, summary = read_feed(reply.read(10000))
-    return (version, summary) if number(version) > number(__version__) else None
+        version = read_feed(reply.read(1024 * 1024))
+    return version if number(version) > number(__version__) else None

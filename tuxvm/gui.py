@@ -660,7 +660,7 @@ class MainWindow(QMainWindow):
         self.update_text = QLabel()
         self.update_text.setTextFormat(Qt.TextFormat.PlainText)
         self.update_text.setWordWrap(True)
-        get = QPushButton("Get it")
+        get = QPushButton("Download")
         get.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(updates.PAGE)))
         skip = QPushButton("Skip this version")
         skip.setFlat(True)
@@ -681,9 +681,9 @@ class MainWindow(QMainWindow):
             choices = updates.load()
             choices["last"] = int(time.time())
             updates.save(choices)
-            if new and (asked or new[0] != choices["skip"]):
-                self.update_version = new[0]
-                self.update_text.setText(f"Tux VM {new[0]} is ready. {new[1]}".strip())
+            if new and (asked or new != choices["skip"]):
+                self.update_version = new
+                self.update_text.setText(f"Tux VM {new} is available. You have {__version__}.")
                 self.update_bar.show()
             elif asked:
                 QMessageBox.information(self, "Tux VM",

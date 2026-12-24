@@ -1,11 +1,11 @@
 """Tests for the new version notice, and that a release is consistent."""
-import json
 import os
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -22,15 +22,23 @@ class UpdateTest(unittest.TestCase):
         self.assertGreater(updates.number("0.10.0"), updates.number("0.9.9"))
 
     def test_feed_is_not_trusted(self):
-        self.assertEqual(updates.read_feed('{"version":"1.2.3","summary":" a\\n b "}'),
-                         ("1.2.3", "a b"))
-        self.assertEqual(updates.read_feed('{"version":"1.2.3","summary":7}')[1], "")
-        self.assertEqual(len(updates.read_feed(json.dumps(
-            {"version": "1.2.3", "summary": "x" * 999}))[1]), 200)
-        for bad in ("<html>", "[]", "{}", '{"version":7}', '{"version":"1.2.3<b>"}',
-                    '{"version":"1.2.3\\n"}', '{"version":"1.2"}'):
+        self.assertEqual(updates.read_feed('{"tag_name":"1.2.3"}'), "1.2.3")
+        self.assertEqual(updates.read_feed('{"tag_name":"v1.2.3"}'), "1.2.3")
+        for bad in ("<html>", "[]", "{}", '{"tag_name":7}', '{"tag_name":"1.2.3<b>"}',
+                    '{"tag_name":"1.2.3\\n"}', '{"tag_name":"1.2"}'):
             with self.assertRaises(ValueError, msg=bad):
                 updates.read_feed(bad)
+
+    def test_addresses_use_the_current_repository_name(self):
+        for address in (updates.PAGE, updates.FEED):
+            self.assertIn("/sclarady/tuxvm/releases/latest", address)
+
+    def test_only_a_newer_version_is_news(self):
+        for tag, news in ((__version__, None), ("0.0.1", None), ("99.0.0", "99.0.0")):
+            reply = mock.MagicMock()
+            reply.__enter__.return_value.read.return_value = '{"tag_name":"%s"}' % tag
+            with mock.patch.object(updates.urllib.request, "urlopen", return_value=reply):
+                self.assertEqual(updates.look(), news)
 
     def test_once_a_day_and_off(self):
         choices = updates.load()
@@ -44,8 +52,6 @@ class UpdateTest(unittest.TestCase):
         self.assertFalse(updates.due(choices))
 
     def test_release_numbers_match(self):
-        self.assertEqual(updates.read_feed((ROOT / "docs/version.json").read_text())[0],
-                         __version__)
         package = f"tuxvm_{__version__}_amd64.deb"
         self.assertTrue((ROOT / "docs/downloads" / package).exists())
         self.assertIn(package, (ROOT / "docs/index.html").read_text())
