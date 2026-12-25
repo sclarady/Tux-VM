@@ -48,6 +48,10 @@ Change the number in `tuxvm/__init__.py`, `docs/index.html` and this file, and p
 
 Report problems in [Issues](https://github.com/sclarady/tuxvm/issues) or email tuxsync@outlook.com.
 
+## Support
+
+If this app helped you, you can [buy me a coffee on Ko-fi](https://ko-fi.com/sclarady).
+
 ## License
 
 Copyright (C) 2026 Shawn M. Clarady. GPL-3.0 or later; see [LICENSE](LICENSE). No warranty.
